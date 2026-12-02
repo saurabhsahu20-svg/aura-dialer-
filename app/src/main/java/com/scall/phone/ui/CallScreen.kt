@@ -437,9 +437,9 @@ private fun IncomingSlideControl(onAnswer: () -> Unit, onDecline: () -> Unit) {
                                 dragging = false
                                 feedbackGiven = false
                             },
-                            onHorizontalDrag = { change, amount ->
+                            onHorizontalDrag = dragHandler@{ change, amount ->
                                 change.consume()
-                                if (actionDispatched) return@detectHorizontalDragGestures
+                                if (actionDispatched) return@dragHandler
                                 drag = (drag + amount).coerceIn(-maximum, maximum)
                                 if (abs(drag) >= threshold && !feedbackGiven) {
                                     feedbackGiven = true
