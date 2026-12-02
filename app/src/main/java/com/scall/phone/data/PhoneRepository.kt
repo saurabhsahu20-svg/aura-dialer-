@@ -31,7 +31,8 @@ internal data class RecentEntry(
     val type: Int,
     val timestamp: Long,
     val duration: Long,
-    val photo: String?
+    val photo: String?,
+    val phoneAccountId: String? = null
 )
 
 internal data class SimAccount(val handle: PhoneAccountHandle, val label: String) {
@@ -122,7 +123,8 @@ internal class PhoneRepository(private val context: Context) {
             context.contentResolver.query(
                 CallLog.Calls.CONTENT_URI,
                 arrayOf(CallLog.Calls._ID, CallLog.Calls.NUMBER, CallLog.Calls.CACHED_NAME,
-                    CallLog.Calls.TYPE, CallLog.Calls.DATE, CallLog.Calls.DURATION),
+                    CallLog.Calls.TYPE, CallLog.Calls.DATE, CallLog.Calls.DURATION,
+                    CallLog.Calls.PHONE_ACCOUNT_ID),
                 null, null, "${CallLog.Calls.DATE} DESC"
             )?.use { cursor ->
                 while (cursor.moveToNext()) {
@@ -136,7 +138,8 @@ internal class PhoneRepository(private val context: Context) {
                         type = cursor.getInt(3),
                         timestamp = cursor.getLong(4),
                         duration = cursor.getLong(5),
-                        photo = contact?.photo
+                        photo = contact?.photo,
+                        phoneAccountId = cursor.getString(6)
                     )
                 }
             }
