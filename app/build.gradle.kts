@@ -12,8 +12,8 @@ android {
         applicationId = "com.scall.phone"
         minSdk = 23
         targetSdk = 35
-        versionCode = 137
-        versionName = "1.9.37"
+        versionCode = 138
+        versionName = "1.9.38"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
