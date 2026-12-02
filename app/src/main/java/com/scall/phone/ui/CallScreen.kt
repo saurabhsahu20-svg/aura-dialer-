@@ -350,6 +350,7 @@ private fun IncomingSlideControl(onAnswer: () -> Unit, onDecline: () -> Unit) {
     var drag by remember { mutableFloatStateOf(0f) }
     var dragging by remember { mutableStateOf(false) }
     var feedbackGiven by remember { mutableStateOf(false) }
+    var actionDispatched by remember { mutableStateOf(false) }
     val answerNow by rememberUpdatedState(onAnswer)
     val declineNow by rememberUpdatedState(onDecline)
     val animated by animateFloatAsState(
@@ -363,7 +364,8 @@ private fun IncomingSlideControl(onAnswer: () -> Unit, onDecline: () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth().height(98.dp)) {
         val density = LocalDensity.current
         val maximum = with(density) { ((maxWidth - 78.dp) / 2f).toPx() }.coerceAtLeast(48f)
-        val threshold = requiredSlideDistance(maximum, INCOMING_SLIDE_FRACTION)
+        // 58% of the available travel; shorter than the previous full swipe.
+        val threshold = requiredSlideDistance(maximum, 0.58f)
         val result = chooseSwipeAction(shown, threshold)
         val shape = RoundedCornerShape(48.dp)
 
@@ -405,15 +407,28 @@ private fun IncomingSlideControl(onAnswer: () -> Unit, onDecline: () -> Unit) {
                     .background(Color.White)
                     .pointerInput(maximum, threshold) {
                         detectHorizontalDragGestures(
-                            onDragStart = { dragging = true; feedbackGiven = false },
+                            onDragStart = {
+                                dragging = true
+                                feedbackGiven = false
+                                actionDispatched = false
+                            },
                             onDragEnd = {
-                                val action = chooseSwipeAction(drag, threshold)
+                                // Answer on crossing the threshold, not only on finger release.
+                                // Decline still requires release to avoid accidental rejection.
+                                val action = if (actionDispatched) SwipeAction.NONE
+                                    else chooseSwipeAction(drag, threshold)
                                 drag = 0f
                                 dragging = false
                                 feedbackGiven = false
                                 when (action) {
-                                    SwipeAction.POSITIVE -> answerNow()
-                                    SwipeAction.NEGATIVE -> declineNow()
+                                    SwipeAction.POSITIVE -> {
+                                        actionDispatched = true
+                                        answerNow()
+                                    }
+                                    SwipeAction.NEGATIVE -> {
+                                        actionDispatched = true
+                                        declineNow()
+                                    }
                                     SwipeAction.NONE -> Unit
                                 }
                             },
@@ -422,12 +437,19 @@ private fun IncomingSlideControl(onAnswer: () -> Unit, onDecline: () -> Unit) {
                                 dragging = false
                                 feedbackGiven = false
                             },
-                            onHorizontalDrag = { change, amount ->
+                            onHorizontalDrag = dragHandler@{ change, amount ->
                                 change.consume()
+                                if (actionDispatched) return@dragHandler
                                 drag = (drag + amount).coerceIn(-maximum, maximum)
                                 if (abs(drag) >= threshold && !feedbackGiven) {
                                     feedbackGiven = true
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                }
+                                if (drag >= threshold) {
+                                    actionDispatched = true
+                                    dragging = false
+                                    drag = 0f
+                                    answerNow()
                                 }
                             }
                         )

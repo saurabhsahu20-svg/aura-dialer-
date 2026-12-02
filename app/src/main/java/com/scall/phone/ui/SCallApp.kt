@@ -1347,9 +1347,22 @@ private fun RecentsScreen(
                     expanded = expanded,
                     onClick = {
                         if (selectionMode) onToggleSelected(item)
-                        else expandedCallId = if (expanded) null else item.id
+                        else onDetails(item)
                     }
                 )
+                if (!selectionMode) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(end = 14.dp),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        TextButton(onClick = { expandedCallId = if (expanded) null else item.id }) {
+                            Icon(Icons.Default.MoreHoriz, "More call actions",
+                                modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text(if (expanded) "Less" else "More")
+                        }
+                    }
+                }
                 if (selectionMode) {
                     Row(
                         Modifier.fillMaxWidth().padding(start = 22.dp, end = 18.dp, bottom = 7.dp),

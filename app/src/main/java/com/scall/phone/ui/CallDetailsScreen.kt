@@ -1,6 +1,7 @@
 package com.scall.phone.ui
 
 import android.provider.CallLog
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -9,17 +10,27 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Message
+import androidx.compose.material.icons.filled.CallReceived
+import androidx.compose.material.icons.filled.CallMade
+import androidx.compose.material.icons.filled.CallMissed
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.scall.phone.data.RecentEntry
+import com.scall.phone.data.PhoneRepository
 import com.scall.phone.data.contactLookupKey
 import java.text.SimpleDateFormat
 import java.util.Date
+import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
 
@@ -89,140 +100,173 @@ internal fun CallDetailsScreen(
     onCall: (String) -> Unit,
     onMessage: (String) -> Unit
 ) {
+
     val locale = Locale.getDefault()
-    val zone = TimeZone.getDefault()
+    val context = LocalContext.current
+    val phoneAccounts = remember(context) {
+        PhoneRepository(context.applicationContext).availableSimAccounts()
+    }
+    val accountLabels = remember(phoneAccounts) {
+        phoneAccounts.mapIndexed { index, account ->
+            account.handle.id to "SIM ${index + 1}"
+        }.toMap()
+    }
     val history = remember(relatedCalls, selected.id) {
         relatedCalls.sortedWith(compareByDescending<RecentEntry> { it.timestamp }
             .thenByDescending { it.id })
     }
-    val inCount = remember(history) {
-        history.count { it.type == CallLog.Calls.INCOMING_TYPE }
+    var simFilter by remember { mutableStateOf<String?>(null) }
+    val knownAccounts = remember(history, accountLabels) {
+        history.mapNotNull { it.phoneAccountId }
+            .distinct().filter { it in accountLabels }.sortedBy { accountLabels[it] }
     }
-    val outCount = remember(history) {
-        history.count { it.type == CallLog.Calls.OUTGOING_TYPE }
+    val visible = remember(history, simFilter) {
+        if (simFilter == null) history
+        else history.filter { it.phoneAccountId == simFilter }
     }
-    val missedCount = remember(history) {
-        history.count { it.type == CallLog.Calls.MISSED_TYPE }
+    val grouped = remember(visible) {
+        visible.groupBy {
+            SimpleDateFormat("yyyyMMdd", locale).format(Date(it.timestamp))
+        }
     }
+    val ink = Color(0xFFEFF1F6)
+    val sub = Color(0xFFA6AAB5)
+    val panel = Color(0xFF101114)
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 26.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        modifier = Modifier.fillMaxSize().background(Color(0xFF08090B)),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 30.dp),
+        verticalArrangement = Arrangement.spacedBy(13.dp)
     ) {
         item {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                ContactAvatar(title?.ifBlank { selected.name } ?: selected.name, photo, size = 72.dp)
-                Spacer(Modifier.height(12.dp))
-                Text(title?.ifBlank { selected.name } ?: selected.name,
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold)
-                Text(selected.number.ifBlank { "Private / unknown number" },
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Button(
-                        onClick = { onCall(selected.number) },
-                        enabled = selected.number.isNotBlank(),
-                        shape = RoundedCornerShape(16.dp)
-                    ) {
-                        Icon(Icons.Default.Call, contentDescription = null, modifier = Modifier.size(19.dp))
-                        Spacer(Modifier.width(7.dp))
-                        Text("Call")
-                    }
-                    OutlinedButton(
-                        onClick = { onMessage(selected.number) },
-                        enabled = selected.number.isNotBlank(),
-                        shape = RoundedCornerShape(16.dp)
-                    ) {
-                        Icon(Icons.Default.Message, contentDescription = null,
-                            modifier = Modifier.size(19.dp))
-                        Spacer(Modifier.width(7.dp))
-                        Text("Message")
-                    }
+                ContactAvatar(title?.ifBlank { selected.name } ?: selected.name, photo, size = 52.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(title?.ifBlank { selected.name } ?: selected.name,
+                        color = ink, style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text("Call history", color = sub, style = MaterialTheme.typography.bodyMedium)
+                }
+                IconButton(onClick = { onCall(selected.number) }, enabled = selected.number.isNotBlank()) {
+                    Icon(Icons.Default.Call, "Call contact", tint = Color(0xFF66AAFF))
+                }
+                IconButton(onClick = { onMessage(selected.number) }, enabled = selected.number.isNotBlank()) {
+                    Icon(Icons.Default.Message, "Message contact", tint = ink)
                 }
             }
         }
-
-        item {
-            ElevatedCard(modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp)) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CallDirectionSymbol(classifyCallDirection(selected.type),
-                            modifier = Modifier.size(22.dp),
-                            description = preciseCallTypeLabel(selected.type))
-                        Text(preciseCallTypeLabel(selected.type),
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold)
-                    }
-                    CallDetailsField(callEventTimeLabel(selected.type), formatCallLogDateTime(selected.timestamp, locale, zone))
-                    CallDetailsField("Call duration",
-                        if (selected.duration <= 0L) "0 seconds / not recorded"
-                        else formatCallDuration(selected.duration))
-                    estimatedCallEndMillis(selected.timestamp, selected.duration)?.let { approximateEnd ->
-                        CallDetailsField("Approximate end time",
-                            formatCallLogDateTime(approximateEnd, locale, zone))
-                    }
-                    if (note.isNotBlank()) CallDetailsField("Your call note", note)
-                    Text(
-                        "Times come from Android's call history. End time is estimated from " +
-                            "the recorded time and duration; exact answer/end moments may differ.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
-
-        item {
-            Column(Modifier.padding(top = 8.dp, bottom = 3.dp)) {
-                Text("Complete call history • ${history.size}",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold)
-                Text("$inCount incoming  ·  $outCount outgoing  ·  $missedCount missed",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-
-        items(history, key = { it.id }) { entry ->
-            val current = entry.id == selected.id
-            Surface(
-                modifier = Modifier.fillMaxWidth()
-                    .clickable(enabled = !current) { onSelectCall(entry) },
-                shape = RoundedCornerShape(15.dp),
-                color = if (current) MaterialTheme.colorScheme.primaryContainer
-                else MaterialTheme.colorScheme.surfaceContainerLow
-            ) {
+        if (knownAccounts.isNotEmpty()) {
+            item {
                 Row(
-                    modifier = Modifier.padding(13.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    CallDirectionSymbol(classifyCallDirection(entry.type),
-                        modifier = Modifier.size(24.dp),
-                        description = preciseCallTypeLabel(entry.type))
-                    Column(Modifier.weight(1f)) {
-                        Text(preciseCallTypeLabel(entry.type),
-                            fontWeight = if (current) FontWeight.Bold else FontWeight.SemiBold)
-                        Text(formatCallLogDateTime(entry.timestamp, locale, zone),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(
-                            if (entry.duration > 0L) formatCallDuration(entry.duration)
-                            else "0 seconds / not recorded",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                    FilterChip(
+                        selected = simFilter == null, onClick = { simFilter = null },
+                        label = { Text("All") }
+                    )
+                    knownAccounts.forEach { account ->
+                        FilterChip(
+                            selected = simFilter == account,
+                            onClick = { simFilter = account },
+                            label = { Text(accountLabels[account] ?: "SIM") }
                         )
                     }
-                    if (current) Text("Selected", style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+        if (visible.isEmpty()) {
+            item { Text("No calls for this SIM", color = sub, modifier = Modifier.padding(20.dp)) }
+        }
+        grouped.forEach { (_, calls) ->
+            val first = calls.first()
+            item(key = "day-${SimpleDateFormat("yyyyMMdd", locale).format(Date(first.timestamp))}") {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(17.dp),
+                    color = panel,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF393A40))
+                ) {
+                    Column(Modifier.padding(horizontal = 17.dp, vertical = 14.dp)) {
+                        Text(callHistoryDayTitle(first.timestamp, locale),
+                            color = sub, style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(12.dp))
+                        calls.forEachIndexed { index, entry ->
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .clickable { onSelectCall(entry) }
+                                    .padding(vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                val missed = entry.type == CallLog.Calls.MISSED_TYPE
+                                Icon(
+                                    when (entry.type) {
+                                        CallLog.Calls.INCOMING_TYPE -> Icons.Default.CallReceived
+                                        CallLog.Calls.OUTGOING_TYPE -> Icons.Default.CallMade
+                                        else -> Icons.Default.CallMissed
+                                    },
+                                    contentDescription = preciseCallTypeLabel(entry.type),
+                                    tint = if (missed) Color(0xFFFF565F) else sub,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Spacer(Modifier.width(17.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(SimpleDateFormat("HH:mm", locale).format(Date(entry.timestamp)),
+                                        color = ink, style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold)
+                                    Text(
+                                        "${entry.phoneAccountId?.let(accountLabels::get) ?: "•"} · " +
+                                            preciseCallTypeLabel(entry.type).removeSuffix(" call") +
+                                            " · " + entry.number,
+                                        color = sub, style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 1
+                                    )
+                                }
+                                if (entry.duration > 0L && !missed) {
+                                    Text(formatCallDuration(entry.duration),
+                                        color = sub, style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                            if (index < calls.lastIndex) {
+                                HorizontalDivider(color = Color(0xFF313238),
+                                    modifier = Modifier.padding(start = 39.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            Text("Tap a call to view its exact recorded details below. " +
+                "Call times and durations come from Android call history.",
+                color = sub, style = MaterialTheme.typography.bodySmall)
+        }
+        item {
+            val approximateEnd = estimatedCallEndMillis(selected.timestamp, selected.duration)
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                color = panel
+            ) {
+                Column(Modifier.padding(17.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+                    Text("Selected call details", color = ink,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold)
+                    CallDetailsField(callEventTimeLabel(selected.type),
+                        formatCallLogDateTime(selected.timestamp, locale))
+                    CallDetailsField("Duration",
+                        if (selected.duration > 0L) formatCallDuration(selected.duration)
+                        else "Not recorded")
+                    approximateEnd?.let {
+                        CallDetailsField("Approximate end time",
+                            formatCallLogDateTime(it, locale))
+                    }
+                    if (note.isNotBlank()) CallDetailsField("Note", note)
                 }
             }
         }
@@ -233,8 +277,25 @@ internal fun CallDetailsScreen(
 private fun CallDetailsField(label: String, value: String) {
     Column {
         Text(label, style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
+            color = Color(0xFFA6AAB5))
         Text(value, style = MaterialTheme.typography.bodyLarge,
-            fontWeight = FontWeight.SemiBold)
+            color = Color(0xFFEFF1F6), fontWeight = FontWeight.SemiBold)
     }
+}
+
+/** Use the calendar day, not a rolling 24-hour window, for Today/Yesterday. */
+internal fun callHistoryDayTitle(timestamp: Long, locale: Locale = Locale.getDefault()): String {
+    val day = Calendar.getInstance().apply {
+        timeInMillis = timestamp
+        set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+    }
+    val today = Calendar.getInstance().apply {
+        set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+    }
+    if (day.timeInMillis == today.timeInMillis) return "Today"
+    today.add(Calendar.DATE, -1)
+    if (day.timeInMillis == today.timeInMillis) return "Yesterday"
+    return SimpleDateFormat("EEEE, dd MMM", locale).format(Date(timestamp))
 }
