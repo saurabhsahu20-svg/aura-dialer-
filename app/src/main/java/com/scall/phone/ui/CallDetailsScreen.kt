@@ -1,6 +1,8 @@
 package com.scall.phone.ui
 
 import android.provider.CallLog
+import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Build
 import android.content.Context
 import android.telephony.SubscriptionManager
@@ -114,7 +116,9 @@ internal fun CallDetailsScreen(
         val telephony = context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
         phoneAccounts.associate { account ->
             // A call-capable account's list position is NOT necessarily the SIM slot.
-            val trueSlot = if (Build.VERSION.SDK_INT >= 30 && telephony != null) {
+            val trueSlot = if (Build.VERSION.SDK_INT >= 30 && telephony != null &&
+                context.checkSelfPermission(Manifest.permission.READ_PHONE_STATE) ==
+                    PackageManager.PERMISSION_GRANTED) {
                 runCatching {
                     val subscriptionId = telephony.getSubscriptionId(account.handle)
                     if (subscriptionId != SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
