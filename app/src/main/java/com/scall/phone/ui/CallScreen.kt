@@ -530,9 +530,16 @@ private fun ActiveCallControls(
                 onClick = CallBridge::toggleSpeaker)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            ControlButton(Icons.Default.Pause, if (call.state == Call.STATE_HOLDING) "Resume" else "Hold",
-                enabled = call.canHold || call.state == Call.STATE_HOLDING,
-                onClick = CallBridge::holdOrUnhold)
+            ControlButton(
+                if (call.canSwap) Icons.Default.SwapCalls else Icons.Default.Pause,
+                when {
+                    call.canSwap -> "Swap"
+                    call.state == Call.STATE_HOLDING -> "Resume"
+                    else -> "Hold"
+                },
+                enabled = call.canSwap || call.canHold || call.state == Call.STATE_HOLDING,
+                onClick = if (call.canSwap) CallBridge::swap else CallBridge::holdOrUnhold
+            )
             ControlButton(Icons.Default.Add, "Add call", enabled = call.canAddCall,
                 onClick = CallBridge::addCall)
             ControlButton(
