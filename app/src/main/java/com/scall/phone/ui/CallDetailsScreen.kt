@@ -220,7 +220,7 @@ internal fun CallDetailsScreen(
                                         color = ink, style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold)
                                     Text(
-                                        "${accountLabels[entry.phoneAccountId] ?: "•"} · " +
+                                        "${entry.phoneAccountId?.let(accountLabels::get) ?: "•"} · " +
                                             preciseCallTypeLabel(entry.type).removeSuffix(" call") +
                                             " · " + entry.number,
                                         color = sub, style = MaterialTheme.typography.bodySmall,
@@ -277,9 +277,9 @@ internal fun CallDetailsScreen(
 private fun CallDetailsField(label: String, value: String) {
     Column {
         Text(label, style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
+            color = Color(0xFFA6AAB5))
         Text(value, style = MaterialTheme.typography.bodyLarge,
-            fontWeight = FontWeight.SemiBold)
+            color = Color(0xFFEFF1F6), fontWeight = FontWeight.SemiBold)
     }
 }
 
