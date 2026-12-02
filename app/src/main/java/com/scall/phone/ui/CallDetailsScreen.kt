@@ -1,6 +1,10 @@
 package com.scall.phone.ui
 
 import android.provider.CallLog
+import android.os.Build
+import android.content.Context
+import android.telephony.SubscriptionManager
+import android.telephony.TelephonyManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -107,9 +111,20 @@ internal fun CallDetailsScreen(
         PhoneRepository(context.applicationContext).availableSimAccounts()
     }
     val accountLabels = remember(phoneAccounts) {
-        phoneAccounts.mapIndexed { index, account ->
-            account.handle.id to "SIM ${index + 1}"
-        }.toMap()
+        val telephony = context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
+        phoneAccounts.associate { account ->
+            // A call-capable account's list position is NOT necessarily the SIM slot.
+            val trueSlot = if (Build.VERSION.SDK_INT >= 30 && telephony != null) {
+                runCatching {
+                    val subscriptionId = telephony.getSubscriptionId(account.handle)
+                    if (subscriptionId != SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
+                        SubscriptionManager.getSlotIndex(subscriptionId)
+                    } else -1
+                }.getOrDefault(-1)
+            } else -1
+            account.handle.id to if (trueSlot >= 0) "SIM ${trueSlot + 1}"
+                else account.label
+        }
     }
     val history = remember(relatedCalls, selected.id) {
         relatedCalls.sortedWith(compareByDescending<RecentEntry> { it.timestamp }
