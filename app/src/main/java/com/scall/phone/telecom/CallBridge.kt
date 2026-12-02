@@ -40,6 +40,7 @@ internal data class CallSnapshot(
     val canHold: Boolean,
     val canAddCall: Boolean,
     val canMerge: Boolean,
+    val canSwap: Boolean,
     val isMuted: Boolean,
     val speakerOn: Boolean,
     val bluetoothAvailable: Boolean,
@@ -70,6 +71,7 @@ internal object CallBridge {
     private var endingTarget: Call? = null
     private var endRequestSequence = 0
     private var endingSinceMillis = 0L
+    private var callActionPendingUntil = 0L
 
     private fun safelyUnregister(call: Call, callback: Call.Callback) {
         try {
@@ -119,6 +121,7 @@ internal object CallBridge {
         }
         callbacks.clear()
         clearEnding()
+        callActionPendingUntil = 0L
         mutable.value = null
     }
 
@@ -174,6 +177,8 @@ internal object CallBridge {
             override fun onDetailsChanged(call: Call, details: Call.Details) = refresh()
             override fun onCallDestroyed(call: Call) = removeCall(call)
             override fun onChildrenChanged(call: Call, children: MutableList<Call>) = refresh()
+            override fun onConferenceableCallsChanged(call: Call, conferenceableCalls: MutableList<Call>) = refresh()
+            override fun onParentChanged(call: Call, parent: Call?) = refresh()
         }
         if (!callbacks.containsKey(call)) {
             try {
@@ -220,6 +225,14 @@ internal object CallBridge {
             return
         }
         val details = call.details
+        val liveCalls = callbacks.keys.filter { it.state != Call.STATE_DISCONNECTED && it.state != Call.STATE_DISCONNECTING }
+        val canSwapCalls = liveCalls.any { it.state == Call.STATE_ACTIVE } &&
+            liveCalls.any { it.state == Call.STATE_HOLDING } ||
+            (call.parent == null && details.can(Call.Details.CAPABILITY_SWAP_CONFERENCE))
+        val canMergeCalls = liveCalls.any { candidate ->
+            candidate.conferenceableCalls.any { it in liveCalls } ||
+                candidate.details.can(Call.Details.CAPABILITY_MERGE_CONFERENCE)
+        }
         @Suppress("DEPRECATION")
         val audio = try { service?.callAudioState } catch (_: Exception) { null }
         val modern = Build.VERSION.SDK_INT >= 34
@@ -272,7 +285,8 @@ internal object CallBridge {
             state = call.state,
             canHold = details.can(Call.Details.CAPABILITY_HOLD),
             canAddCall = service?.canAddCall() == true,
-            canMerge = details.can(Call.Details.CAPABILITY_MERGE_CONFERENCE),
+            canMerge = canMergeCalls,
+            canSwap = canSwapCalls,
             isMuted = if (modern) latestMute ?: audio?.isMuted ?: false
                 else audio?.isMuted ?: false,
             speakerOn = activeKind == "speaker",
@@ -406,19 +420,57 @@ internal object CallBridge {
         endProgressMutable.value = EndCallProgress.IDLE
     }
 
-    fun holdOrUnhold() = safeCallAction("hold") {
-        primaryCall()?.let { call ->
-            when (call.state) {
-                Call.STATE_ACTIVE -> if (call.details.can(Call.Details.CAPABILITY_HOLD)) call.hold()
-                Call.STATE_HOLDING -> call.unhold()
-            }
+    /**
+     * Telecom owns state transitions. A short command guard prevents accidental
+     * repeated taps without pretending the network has already completed a request.
+     */
+    private inline fun guardedCallAction(name: String, action: () -> Unit) {
+        val now = SystemClock.elapsedRealtime()
+        if (now < callActionPendingUntil) return
+        callActionPendingUntil = now + 600L
+        safeCallAction(name, action)
+    }
+
+    fun holdOrUnhold() = guardedCallAction("hold/resume") {
+        val available = callbacks.keys.filter { it.state != Call.STATE_DISCONNECTED }
+        val call = available.firstOrNull { it.state == Call.STATE_ACTIVE }
+            ?: available.firstOrNull { it.state == Call.STATE_HOLDING }
+            ?: return@guardedCallAction
+        when (call.state) {
+            Call.STATE_ACTIVE -> if (call.details.can(Call.Details.CAPABILITY_HOLD)) call.hold()
+            Call.STATE_HOLDING -> call.unhold()
         }
     }
 
-    fun merge() = safeCallAction("merge") {
-        val call = primaryCall() ?: return@safeCallAction
-        val other = call.conferenceableCalls.firstOrNull()
-        if (other != null) call.conference(other) else call.mergeConference()
+    fun swap() = guardedCallAction("swap") {
+        val available = callbacks.keys.filter { it.state != Call.STATE_DISCONNECTED }
+        val active = available.firstOrNull { it.state == Call.STATE_ACTIVE }
+        val held = available.firstOrNull { it.state == Call.STATE_HOLDING }
+        if (active != null && held != null) {
+            // Unholding the other call asks Telecom to hold the active call.
+            held.unhold()
+        } else {
+            val conference = available.firstOrNull {
+                it.parent == null && it.details.can(Call.Details.CAPABILITY_SWAP_CONFERENCE)
+            } ?: return@guardedCallAction
+            conference.swapConference()
+        }
+    }
+
+    fun merge() = guardedCallAction("merge") {
+        val available = callbacks.keys.filter { it.state != Call.STATE_DISCONNECTED }
+        val pair = available.firstNotNullOfOrNull { call ->
+            call.conferenceableCalls.firstOrNull { it in available && it !== call }
+                ?.let { other -> call to other }
+        }
+        if (pair != null) {
+            pair.first.conference(pair.second)
+        } else {
+            val conference = available.firstOrNull {
+                it.details.can(Call.Details.CAPABILITY_MERGE_CONFERENCE)
+            } ?: return@guardedCallAction
+            conference.mergeConference()
+        }
     }
 
     fun addCall() = safeCallAction("add call") {
