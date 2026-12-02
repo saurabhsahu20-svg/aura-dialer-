@@ -259,7 +259,7 @@ internal fun CallDetailsScreen(
                         fontWeight = FontWeight.Bold)
                     CallDetailsField(callEventTimeLabel(selected.type),
                         formatCallLogDateTime(selected.timestamp, locale))
-                    CallDetailsField("Duration",
+                    CallDetailsField("Call duration",
                         if (selected.duration > 0L) formatCallDuration(selected.duration)
                         else "Not recorded")
                     approximateEnd?.let {
